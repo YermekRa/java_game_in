@@ -5,9 +5,6 @@ services:
       - "127.0.0.1:8000:80"
     environment:
       DB_HOST: db
-      DB_NAME: java_game
-      DB_USER: java_game
-      DB_PASSWORD: java_game
     depends_on:
       db:
         condition: service_healthy
@@ -15,13 +12,13 @@ services:
   db:
     image: mariadb:11.4
     environment:
-      MARIADB_DATABASE: java_game
+      MARIADB_DATABASE: portfolio
       MARIADB_USER: java_game
       MARIADB_PASSWORD: java_game
       MARIADB_RANDOM_ROOT_PASSWORD: "1"
     volumes:
       - db:/var/lib/mysql
-      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./site/sql/game.sql:/docker-entrypoint-initdb.d/game.sql:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s

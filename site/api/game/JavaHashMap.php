@@ -16,8 +16,9 @@ final class JavaHashMap
     private const MIN_TREEIFY_CAPACITY = 64;
 
     /** @var list<list<array{key: string, value: int, hash: int}>> */
-    private array $table;
-    private int $size = 0;
+    private $table;
+    /** @var int */
+    private $size = 0;
 
     /** @param int $capacity степень двойки */
     public function __construct(int $capacity = 16)
@@ -117,26 +118,29 @@ final class JavaHashMap
     }
 
     /**
-     * @param list<string> $pending ключи, которые ещё «в пути» и не показаны в таблице
-     * @return array{capacity: int, size: int, threshold: int, table: list<list<array{key: string, value: int}>>}
+     * Таблица в общем формате доски (см. Level::board).
+     * @param list<string> $pending ключи, которые ещё «в пути» и не показаны
      */
-    public function snapshot(array $pending = []): array
+    public function board(array $pending = []): array
     {
-        $table = [];
-        foreach ($this->table as $chain) {
-            $row = [];
+        $lanes = [];
+        foreach ($this->table as $i => $chain) {
+            $cards = [];
             foreach ($chain as $node) {
                 if (!in_array($node['key'], $pending, true)) {
-                    $row[] = ['key' => $node['key'], 'value' => $node['value']];
+                    $cards[] = ['id' => $node['key'], 'value' => (string) $node['value'], 'state' => ''];
                 }
             }
-            $table[] = $row;
+            $lanes[] = ['name' => (string) $i, 'cards' => $cards];
         }
         return [
-            'capacity' => $this->capacity(),
-            'size' => $this->size,
-            'threshold' => $this->threshold(),
-            'table' => $table,
+            'lanes' => $lanes,
+            'linked' => true,
+            'stats' => [
+                ['Бакетов', $this->capacity(), false],
+                ['Пар', $this->size, $this->size > $this->threshold()],
+                ['Порог', $this->threshold(), false],
+            ],
         ];
     }
 }

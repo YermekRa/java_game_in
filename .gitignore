@@ -2,3 +2,5 @@
 /vendor/
 .idea/
 .vscode/
+/site/api/config.php
+portfolio-config.php

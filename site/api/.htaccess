@@ -1,0 +1,13 @@
+# Служебные файлы API нельзя открыть из браузера
+<FilesMatch "^(config|config\.sample|db)\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Options -Indexes не используем: на части хостингов эта строка сама вызывает ошибку 500.
+# Вместо неё в папке лежит пустой index.html.

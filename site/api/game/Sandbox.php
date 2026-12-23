@@ -10,21 +10,21 @@ final class Sandbox
     public const MAX_OPS = 60;
     public const MAX_KEY = 20;
 
-    /** @return array{map: array, message: string, calc: ?array, mark: ?int} */
+    /** @return array{board: array, message: string, calc: ?array, mark: ?int} */
     public static function run(array $ops): array
     {
         if (count($ops) > self::MAX_OPS) {
-            throw new \InvalidArgumentException('Песочница вмещает ' . self::MAX_OPS . ' операций. Очистите её, чтобы продолжить.');
+            throw new \InvalidArgumentException('Песочница вмещает ' . self::MAX_OPS . ' операций. Очисти её, чтобы продолжить.');
         }
         $map = new JavaHashMap(4);
-        $message = 'Таблица пуста. Положите первую пару.';
+        $message = 'Таблица пуста. Положи первую пару.';
         $calc = null;
         $mark = null;
 
         foreach ($ops as $op) {
             $type = is_array($op) ? ($op['op'] ?? null) : null;
             $key = is_array($op) ? ($op['key'] ?? null) : null;
-            if (!is_string($key) || $key === '' || !mb_check_encoding($key, 'UTF-8') || mb_strlen($key) > self::MAX_KEY) {
+            if (!is_string($key) || $key === '' || !preg_match('/^.{1,' . self::MAX_KEY . '}$/us', $key)) {
                 throw new \InvalidArgumentException('Ключ должен быть строкой от 1 до ' . self::MAX_KEY . ' символов.');
             }
             $calc = HashMapLevel::calc($key, $map->capacity());
@@ -57,6 +57,6 @@ final class Sandbox
             }
             $mark = $map->indexOf($key);
         }
-        return ['map' => $map->snapshot(), 'message' => $message, 'calc' => $calc, 'mark' => $mark];
+        return ['board' => $map->board(), 'message' => $message, 'calc' => $calc, 'mark' => $mark];
     }
 }
