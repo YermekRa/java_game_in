@@ -594,16 +594,27 @@ button.g-line.bad{box-shadow:inset 3px 0 0 #c62828}
   }
   const mistakesText = (n) => plural(n, 'ошибка', 'ошибки', 'ошибок');
 
+  // Ответ пришёл, но не от игры: говорим, что именно не так с сервером.
+  function explain(response, text) {
+    const code = ` Код ответа: ${response.status}.`;
+    if (/^\s*<\?php/.test(text)) return 'Сервер отдал файл api/game.php как текст: PHP на нём не выполняется. Открой сайт на хостинге с PHP или запусти локально командой php -S localhost:8000.' + code;
+    if (response.status === 404) return 'На сервере нет файла api/game.php. Залей папку api целиком, рядом с game.html.' + code;
+    if (response.status === 403) return 'Сервер запретил доступ к api/game.php. Проверь права на файл и папку api.' + code;
+    if (response.status === 405 || response.status === 501) return 'Этот сервер отдаёт только готовые страницы и не выполняет PHP.' + code;
+    if (response.status >= 500) return 'Ошибка на сервере. Причина записана в журнале ошибок хостинга.' + code;
+    return 'Вместо ответа игры сервер прислал другую страницу.' + code;
+  }
+
   async function api(query, body) {
+    if (location.protocol === 'file:') {
+      throw new Error('Страница открыта как файл с диска, а вопросы игры отдаёт PHP. Залей сайт на хостинг или запусти в папке сайта php -S localhost:8000 и открой http://localhost:8000/game.html.');
+    }
     const response = await fetch(API + query, body && {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
+    const text = await response.text();
     let data;
-    try {
-      data = await response.json();
-    } catch (e) {
-      throw new Error('Сервер не ответил на запрос игры. Она работает только на сайте с PHP.');
-    }
+    try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { throw new Error(explain(response, text)); }
     if (data.error) throw new Error(data.error);
     return data;
   }
@@ -625,6 +636,8 @@ button.g-line.bad{box-shadow:inset 3px 0 0 #c62828}
     if (saved) Object.assign(progress, saved);
   }
   function store(slug, patch) {
+    // Другая вкладка могла записать свои темы, берём их, чтобы не затереть.
+    try { progress = Object.assign(JSON.parse(localStorage.getItem(KEY)) || {}, { [slug]: progress[slug] }); } catch (e) {}
     progress[slug] = Object.assign({ step: 0, mistakes: 0, best: null }, progress[slug], patch);
     try { localStorage.setItem(KEY, JSON.stringify(progress)); } catch (e) {}
   }

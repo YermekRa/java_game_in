@@ -9,117 +9,53 @@
  * POST {action: "sandbox", ops}      — песочница HashMap
  *
  * Без базы игра работает: progress приходит как null, и браузер хранит его у себя.
+ *
+ * Этот файл написан так, чтобы его понял и старый PHP: он проверяет сервер и при любой
+ * поломке отвечает понятным JSON. Сама обработка запросов в game/main.php.
  */
-declare(strict_types=1);
 
-use Game\Level;
-use Game\Progress;
-use Game\Sandbox;
+// Предупреждение PHP, напечатанное перед JSON, сломало бы ответ. Ошибки идут в журнал сервера.
+ini_set('display_errors', '0');
+ob_start();
 
-require __DIR__ . '/db.php';
-foreach (['JavaHash', 'JavaHashMap', 'HashMapLevel', 'Sandbox', 'Level', 'Progress'] as $class) {
-    require __DIR__ . "/game/$class.php";
-}
-
-function reply(int $status, array $data): void
+function java_game_send($status, $data)
 {
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    if (!headers_sent()) {
+        header($_SERVER['SERVER_PROTOCOL'] . ' ' . $status, true, $status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+    }
+    if (function_exists('json_encode')) {
+        echo json_encode($data, 256); // 256 = JSON_UNESCAPED_UNICODE
+    } else {
+        echo '{"error":"На сервере выключено расширение PHP json. Включи его в панели хостинга."}';
+    }
+    $GLOBALS['java_game_sent'] = true;
     exit;
 }
 
-/** Прогресс из базы или null, если базы, настроек или таблиц нет. */
-function progress(): ?Progress
+function java_game_shutdown()
 {
-    try {
-        $ip = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . (app_config()['ip_salt'] ?? ''));
-        return new Progress(db(), $ip, (int) (app_config()['rate_limit_10min'] ?? 30));
-    } catch (Throwable $e) {
-        error_log('java game: ' . $e->getMessage());
-        return null;
+    if (!empty($GLOBALS['java_game_sent'])) {
+        return;
+    }
+    $e = error_get_last();
+    $where = $e ? ' Файл ' . basename($e['file']) . ', строка ' . $e['line'] . '.' : '';
+    java_game_send(500, array('error' => 'Ошибка PHP на сервере (' . PHP_VERSION . ').' . $where . ' Подробности в журнале ошибок хостинга.'));
+}
+register_shutdown_function('java_game_shutdown');
+
+if (PHP_VERSION_ID < 70100) {
+    java_game_send(500, array('error' => 'На сервере PHP ' . PHP_VERSION . ', а игре нужен 7.1 или новее. Версию меняют в панели хостинга.'));
+}
+foreach (array('db.php', 'game/main.php', 'game/JavaHash.php', 'game/JavaHashMap.php', 'game/HashMapLevel.php', 'game/Sandbox.php', 'game/Level.php', 'game/Progress.php',
+    'game/topics/core.php', 'game/topics/jvm.php', 'game/topics/concurrency.php', 'game/topics/spring.php', 'game/topics/data.php',
+    'game/topics/distributed.php', 'game/topics/architecture.php', 'game/topics/production.php') as $file) {
+    if (!is_file(dirname(__FILE__) . '/' . $file)) {
+        java_game_send(500, array('error' => 'На сервер не загружен файл api/' . $file . '. Залей папку api целиком.'));
     }
 }
-
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $topic = $_GET['topic'] ?? null;
-    if ($topic === null) {
-        $progress = progress();
-        $saved = null;
-        try {
-            $saved = $progress ? (object) $progress->all() : null;
-        } catch (PDOException $e) {
-            error_log('java game: ' . $e->getMessage());
-        }
-        reply(200, ['topics' => Level::index(), 'progress' => $saved]);
-    }
-    $view = is_string($topic) && Level::exists($topic) ? Level::view($topic, (int) ($_GET['step'] ?? 0)) : null;
-    $view ? reply(200, ['view' => $view]) : reply(404, ['error' => 'Такого шага нет.']);
-}
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    reply(405, ['error' => 'Метод не поддерживается.']);
-}
-// Обычная форма с чужого сайта не может отправить JSON с таким заголовком.
-if (strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
-    reply(415, ['error' => 'Нужен JSON.']);
-}
-$in = json_decode((string) file_get_contents('php://input', false, null, 0, 16384), true);
-if (!is_array($in)) {
-    reply(400, ['error' => 'Некорректный JSON.']);
-}
-$action = $in['action'] ?? '';
-
-if ($action === 'sandbox') {
-    try {
-        reply(200, Sandbox::run(is_array($in['ops'] ?? null) ? $in['ops'] : []));
-    } catch (InvalidArgumentException $e) {
-        reply(422, ['error' => $e->getMessage()]);
-    }
-}
-
-$topic = $in['topic'] ?? null;
-if (!is_string($topic) || !Level::exists($topic)) {
-    reply(404, ['error' => 'Такой темы нет.']);
-}
-
-if ($action === 'restart') {
-    $saved = false;
-    try {
-        $progress = progress();
-        $saved = $progress && $progress->save($topic, 0, 0, false);
-    } catch (PDOException $e) {
-        error_log('java game: ' . $e->getMessage());
-    }
-    reply(200, ['saved' => $saved]);
-}
-
-if ($action === 'answer') {
-    $step = $in['step'] ?? null;
-    $value = $in['value'] ?? null;
-    $mistakes = $in['mistakes'] ?? 0;
-    $view = is_int($step) ? Level::view($topic, $step) : null;
-    if ($view === null || !Level::accepts($view, $value) || !is_int($mistakes) || $mistakes < 0 || $mistakes > 9999) {
-        reply(400, ['error' => 'Такого ответа на этом шаге нет.']);
-    }
-    $result = Level::check($topic, $step, $value);
-    $correct = $result['correct'];
-    $next = $correct ? $step + 1 : $step;
-    $mistakes += $correct ? 0 : 1;
-
-    $saved = false;
-    try {
-        $progress = progress();
-        if ($progress) {
-            $saved = $progress->save($topic, $next, $mistakes, $next === Level::total($topic));
-            if ($saved) {
-                $progress->count($topic, $step, $correct);
-            }
-        }
-    } catch (PDOException $e) {
-        error_log('java game: ' . $e->getMessage());
-    }
-    reply(200, $result + ['step' => $next, 'mistakes' => $mistakes, 'saved' => $saved]);
-}
-reply(400, ['error' => 'Неизвестное действие.']);
+require dirname(__FILE__) . '/game/main.php';
