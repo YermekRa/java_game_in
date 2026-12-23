@@ -13,7 +13,7 @@ function app_config(): array
         __DIR__ . '/config.php',
     ];
     foreach ($candidates as $file) {
-        if (is_file($file)) {
+        if (@is_file($file)) /* @: при open_basedir PHP печатает предупреждение */ {
             $cfg = require $file;
             return $cfg;
         }
